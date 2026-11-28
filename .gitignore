@@ -1,0 +1,11 @@
+# never commit these: they hold your session cookies, downloads and logs
+.venv/
+.profile/
+.debug/
+mcp/.profile-mcp/
+mcp/downloads/
+mcp/logs/
+setup.log
+__pycache__/
+*.pyc
+.DS_Store
