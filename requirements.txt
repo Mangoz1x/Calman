@@ -1,3 +1,5 @@
 # Versions this was built and tested with. mcp must stay below 2 (2.x renamed the API).
 playwright>=1.48,<2
 mcp>=1.2,<2
+# Windows has no built-in time zone database (needed for America/Toronto)
+tzdata; sys_platform == "win32"

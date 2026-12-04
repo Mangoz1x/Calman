@@ -11,9 +11,9 @@ Fill in the three blanks, paste everything below the line into a Claude chat, an
 Bring my Google Calendar "<CALENDAR NAME>" up to date from Avenue, Mosaic and Childsmath. Work on your own; nobody is watching.
 
 STARTUP CHECK
-- The live sources are the "avenue" MCP tools on my Mac (names start with avenue_, mosaic_, childsmath_). They can take a minute to appear in a new chat: search for them, and retry a few times over about three minutes before deciding they are unavailable.
+- The live sources are the "avenue" MCP tools on my computer (names start with avenue_, mosaic_, childsmath_). They can take a minute to appear in a new chat: search for them, and retry a few times over about three minutes before deciding they are unavailable.
 - Confirm with avenue_status. It signs in by itself. Never ask me for credentials.
-- If the tools really are unavailable, change nothing and tell me my Mac or the Claude app is off.
+- If the tools really are unavailable, change nothing and tell me my computer or the Claude app is off.
 
 CALENDAR
 - Touch ONLY the calendar named above (<TIME ZONE>). Never add attendees or send notifications.

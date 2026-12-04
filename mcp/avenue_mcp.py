@@ -2,16 +2,18 @@
 things up in Avenue for the student who runs it.
 
 Signs in the way login.py does (Microsoft SSO: MacID password + authenticator
-code, both from the Keychain via creds.py) in a headless Chromium whose profile
+code, both from the computer's password store via creds.py: the macOS Keychain
+or Windows Credential Manager) in a headless Chromium whose profile
 lives in .profile-mcp/ - separate from login.py's .profile/ so the two never
-fight over Chromium's profile lock. Credentials never leave this Mac and no
+fight over Chromium's profile lock. Credentials never leave this computer and no
 tool ever returns them.
 
 Read-only by design: every tool is an HTTP GET or a page load, and logout URLs
 are refused. Nothing submits, posts or enrols. (Like any browser, opening a
 content topic may count as "viewed" in Avenue's completion tracking.)
 
-  .venv/bin/python mcp/avenue_mcp.py --check   # sign in and print courses + what's due (from the repo folder)
+  .venv/bin/python mcp/avenue_mcp.py --check   # sign in and print courses + what's due (from the repo folder;
+                                               #   on Windows: .venv/Scripts/python)
   (the Claude desktop app runs it with no arguments, as an MCP server over stdio)
 """
 import asyncio
@@ -56,6 +58,15 @@ CHILDSMATH = "https://www.childsmath.ca"
 CM_FORMS = CHILDSMATH + "/childsa/forms/"
 # components that change things (enrol, drop, swap, cart, pay): never opened
 MOSAIC_REFUSE = re.compile(r"SSENRL_(ADD|DROP|SWAP|EDIT)|SSR_SSENRL_CART|ENRL_CART|PAYMENT|MAKE_PMT|SSF_SS_PAY", re.I)
+
+
+for _stream in (sys.stdout, sys.stderr):
+    # a Windows console can't print every character in a course name: don't crash on one
+    # (the MCP channel itself is always UTF-8; the library sets that up)
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 
 def log(*a):

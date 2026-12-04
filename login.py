@@ -1,10 +1,10 @@
 """Sign in to McMaster (Microsoft SSO: MacID password + authenticator code) with
-Playwright, from the Keychain (creds.py), and keep the browser profile in
+Playwright, from the computer's password store (creds.py), and keep the browser profile in
 .profile/ so a session lasts as long as McMaster lets it.
 
   .venv/bin/python login.py avenue      # sign in (if needed), print your courses
   .venv/bin/python login.py mosaic      # sign in (if needed), print the landing page title
-  add --show to watch it in a window
+  add --show to watch it in a window   (on Windows: .venv/Scripts/python)
 
 Read-only by design: nothing here submits, enrols or posts. On a failure it
 saves a screenshot to .debug/ and says which step it was on.
@@ -132,6 +132,8 @@ def open_site(p, site, show=False):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")  # a Windows console can't print every character
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     site = args[0] if args else "avenue"
     with sync_playwright() as p:

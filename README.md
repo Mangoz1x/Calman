@@ -15,33 +15,34 @@ It is **read-only**. It can look things up; it cannot submit, post, enrol or pay
 
 ## Setup (about 10 minutes)
 
-You need a **Mac**, the **Claude desktop app** ([claude.ai/download](https://claude.ai/download)) and your MacID.
+You need a **Mac or a Windows PC**, **Claude** (the desktop app from [claude.ai/download](https://claude.ai/download), or Claude Code) and your MacID.
 
-1. Download this folder (green **Code** button > **Download ZIP**, then unzip) and put it somewhere it can stay, like Documents.
-2. Double-click **`setup.command`**.
-   If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again.
+1. Download this folder (green **Code** button > **Download ZIP**), unzip it (on Windows: right-click the ZIP > **Extract All**) and put it somewhere it can stay, like Documents.
+2. Start setup:
+   - **Mac:** double-click **`setup.command`**. If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again.
+   - **Windows:** double-click **`setup.bat`**. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 3. Follow the prompts.
 
 The setup walks you through six steps and checks each one before moving on:
 
 | Step | What it does |
 |---|---|
-| 1 | Checks you're on a Mac with a new enough Python (offers to install one if not) |
+| 1 | Checks your computer has a new enough Python (offers to install one if not) |
 | 2 | Makes a private Python environment in this folder |
 | 3 | Installs the libraries and a private copy of Chromium |
-| 4 | Saves your MacID, password and authenticator key in the macOS Keychain |
+| 4 | Saves your MacID, password and authenticator key in the macOS Keychain (Mac) or Windows Credential Manager (Windows) |
 | 5 | Signs in to Avenue to prove it works, and prints your courses |
-| 6 | Adds the tools to the Claude app's config (keeps a backup of the old one) |
+| 6 | Finds every Claude on the computer (the desktop app, Claude Code) and adds the tools to each (keeps a backup of the old config) |
 
 If anything fails (Wi-Fi drops, a typo in your password, the Claude app isn't installed yet) it tells you what happened in plain words, retries what can be retried, and stops without leaving anything half-done. **Run it again any time**: it skips what's finished and continues from where it stopped. Details of every run are in `setup.log`.
 
-Then quit the Claude app (Cmd+Q), open it again, and ask "What's due on Avenue this week?"
+Then quit the Claude app completely (Mac: Cmd+Q; Windows: right-click its icon near the clock > **Quit**, since closing the window isn't enough), open it again, and ask "What's due on Avenue this week?"
 
 ### The authenticator step
 
 Microsoft asks for a 6-digit code when you sign in. So that Claude can sign in without you, this tool generates those codes itself, which means it needs the secret key behind them. Setup shows you where to get it (you add a second "authenticator app" to your McMaster account; your phone keeps working).
 
-Be aware of the trade-off: with your password and that key both in your Mac's Keychain, anyone who can unlock your Mac can sign in as you. Keep your Mac locked with a password.
+Be aware of the trade-off: with your password and that key both saved on your computer (in the Keychain or Credential Manager), anyone who can unlock it can sign in as you. Keep it locked with a password.
 
 ## Keeping your Google Calendar up to date
 
@@ -51,19 +52,19 @@ Be aware of the trade-off: with your password and that key both in your Mac's Ke
 
 Each run reads Avenue, Mosaic and Childsmath, adds what's new, moves what changed and marks what you've finished. It tags every event it makes, so it never creates duplicates and never touches events you made yourself.
 
-The daily run needs your Mac on and the Claude app open.
+The daily run needs your computer on and the Claude app open.
 
 ## How it works
 
 ```
-Claude app  <-->  mcp/avenue_mcp.py (on your Mac)  <-->  Avenue / Mosaic / Childsmath
+Claude app  <-->  mcp/avenue_mcp.py (on your computer)  <-->  Avenue / Mosaic / Childsmath
                          |
-                  login.py + creds.py  -->  macOS Keychain
+                  login.py + creds.py  -->  macOS Keychain / Windows Credential Manager
 ```
 
 - `mcp/avenue_mcp.py` is a small program the Claude app starts by itself (an MCP server). It gives Claude a set of tools, listed below.
 - When a tool is called it opens a hidden Chromium, signs in the way you would (MacID, password, 6-digit code), and reads the page or Avenue's own data feed.
-- Your password and key stay in the Keychain. No tool ever returns them, and they are only typed into McMaster's and Microsoft's sign-in pages.
+- Your password and key stay in the Keychain (Mac) or Credential Manager (Windows). No tool ever returns them, and they are only typed into McMaster's and Microsoft's sign-in pages.
 - The session is kept in `mcp/.profile-mcp/` so it doesn't sign in from scratch every time.
 
 ### Tools
@@ -86,7 +87,7 @@ Claude app  <-->  mcp/avenue_mcp.py (on your Mac)  <-->  Avenue / Mosaic / Child
 
 - Avenue: page loads and GET requests only; sign-out links are refused; it won't leave Avenue's own sites.
 - Mosaic: enrolment, cart and payment pages are refused outright.
-- Childsmath: every request that would save or submit an answer is blocked before it leaves your Mac.
+- Childsmath: every request that would save or submit an answer is blocked before it leaves your computer.
 
 ## Outlook
 
@@ -96,23 +97,23 @@ This repo does not read Outlook. For McMaster email, use Claude's own Microsoft 
 
 | Problem | What to do |
 |---|---|
-| Sign-in fails | Run `setup.command` again and pick "Re-enter my password" or "Set up the authenticator key again". A screenshot of where it stopped is saved in `.debug/`. |
-| Claude doesn't show the tools | Quit the Claude app fully (Cmd+Q) and reopen it. In a chat that runs in the cloud, give it a minute after the app opens. |
+| Sign-in fails | Run setup again (`setup.command` or `setup.bat`) and pick "Re-enter my password" or "Set up the authenticator key again". A screenshot of where it stopped is saved in `.debug/`. |
+| Claude doesn't show the tools | Quit the Claude app fully (Mac: Cmd+Q; Windows: tray icon > Quit) and reopen it. In a chat that runs in the cloud, give it a minute after the app opens. |
 | "browser profile is in use" | Two chats are using it at once. Wait a few minutes and ask again. |
-| You moved the folder | Run `setup.command` again; it rebuilds what the move broke and fixes Claude's config. |
-| You changed your MacID password | In Terminal, from this folder, run `./setup.command --redo-credentials`. |
+| You moved the folder | Run setup again; it rebuilds what the move broke and fixes Claude's config. |
+| You changed your MacID password | In a terminal, from this folder, run `./setup.command --redo-credentials` (Mac) or `setup.bat --redo-credentials` (Windows). |
 
 ## Removing it
 
-1. Claude app > Settings > Developer > Edit Config: delete the `"avenue"` entry.
-2. In Terminal: `security delete-generic-password -s mcmaster-macid` and `security delete-generic-password -s mcmaster-totp`.
+1. Claude app > Settings > Developer > Edit Config: delete the `"avenue"` entry. (On Windows, if it isn't in that file, the app is reading `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\claude_desktop_config.json`: delete it there.) For Claude Code: `claude mcp remove avenue --scope user`.
+2. Delete the saved sign-in. Mac, in Terminal: `security delete-generic-password -s mcmaster-macid` and `security delete-generic-password -s mcmaster-totp`. Windows, in Command Prompt: `cmdkey /delete:mcmaster-macid` and `cmdkey /delete:mcmaster-totp`.
 3. Remove the extra authenticator at [mysignins.microsoft.com/security-info](https://mysignins.microsoft.com/security-info).
 4. Delete this folder.
 
 ## Limits
 
-- Mac only for now (it relies on the macOS Keychain).
-- Your Mac has to be on, with the Claude app open, for Claude to reach it.
+- macOS and Windows only (it relies on the Keychain or Credential Manager). Not Linux.
+- Your computer has to be on, with the Claude app open, for Claude to reach it.
 - Opening a content page can mark it "viewed" in Avenue, same as in a browser.
 - Not covered: tools launched from Avenue that live elsewhere (Crowdmark, publisher sites, lecture video hosts).
 - `mosaic_schedule` builds dates from your weekly timetable: holidays and reading week are not removed (the calendar prompt handles that).

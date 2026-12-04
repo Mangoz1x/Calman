@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Guided setup. Run it through setup.command (double-click), not directly.
+"""Guided setup, for macOS and Windows. Run it through setup.command (Mac) or
+setup.bat (Windows) by double-clicking, not directly.
 
 Safe to run as many times as you like: every step first checks whether it is
 already done, so a second run picks up where the last one stopped.
 
   --yes                 don't ask questions; use what is already there, stop
                         with a clear message if something needs you
-  --skip-claude-config  don't touch the Claude desktop app's config
+  --skip-claude-config  don't touch Claude's config (desktop app or Claude Code)
   --redo-credentials    ask for the MacID, password and authenticator again
 """
 import datetime
+import getpass
+import glob
 import json
 import os
 import platform
@@ -18,15 +21,24 @@ import shutil
 import subprocess
 import sys
 import time
+import webbrowser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import creds  # noqa: E402 - standard library only, so it runs before .venv exists
+
+WINDOWS = creds.WINDOWS
+HOME = os.path.expanduser("~")
 VENV = os.path.join(ROOT, ".venv")
-VPY = os.path.join(VENV, "bin", "python")
+VPY = os.path.join(VENV, "Scripts", "python.exe") if WINDOWS else os.path.join(VENV, "bin", "python")
 SERVER = os.path.join(ROOT, "mcp", "avenue_mcp.py")
 LOG = os.path.join(ROOT, "setup.log")
-CLAUDE_DIR = os.path.expanduser("~/Library/Application Support/Claude")
-CLAUDE_CFG = os.path.join(CLAUDE_DIR, "claude_desktop_config.json")
-KEY_PASSWORD, KEY_TOTP = "mcmaster-macid", "mcmaster-totp"
+SETUP = "setup.bat" if WINDOWS else "setup.command"
+ENTER = "Enter" if WINDOWS else "Return"
+QUIT = ("right-click its icon in the system tray, near the clock, and choose Quit; closing the window isn't enough"
+        if WINDOWS else "Cmd+Q")
+KEY_PASSWORD, KEY_TOTP = creds.KEY_PASSWORD, creds.KEY_TOTP
 YES = "--yes" in sys.argv
 TOTAL = 6
 
@@ -39,7 +51,7 @@ class Stop(Exception):
 
 def log(*a):
     try:
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             f.write(datetime.datetime.now().isoformat(timespec="seconds") + " " + " ".join(str(x) for x in a) + "\n")
     except OSError:
         pass
@@ -91,7 +103,8 @@ def run(args, timeout=900, quiet=True):
     """Run a command; returns (exit code, combined output). Never raises."""
     log("run", " ".join(args))
     try:
-        p = subprocess.run(args, cwd=ROOT, capture_output=quiet, text=True, timeout=timeout)
+        p = subprocess.run(args, cwd=ROOT, capture_output=quiet, text=True, timeout=timeout,
+                           encoding="utf-8", errors="replace")
         out = ((p.stdout or "") + (p.stderr or "")) if quiet else ""
         log("exit", p.returncode, out[-1500:])
         return p.returncode, out
@@ -131,25 +144,25 @@ def network_hint(out):
     if "no space left" in low:
         return "The disk is full. Free up about 1 GB, then run setup again."
     if "permission denied" in low:
-        return ("macOS refused to write a file. Move this folder somewhere you own (for example "
+        return ("The computer refused to write a file. Move this folder somewhere you own (for example "
                 "Documents), then run setup again.")
     return None
 
 
 # --- the steps ----------------------------------------------------------------
 
-def check_mac():
+def check_computer():
     step(1, "Checking this computer")
-    if platform.system() != "Darwin" and not os.environ.get("MCT_ALLOW_NON_MAC"):
-        raise Stop("This only works on a Mac for now: it keeps your password in the macOS Keychain.\n"
-                   "    Nothing was changed.")
+    if platform.system() not in ("Darwin", "Windows"):
+        raise Stop("This works on macOS and Windows only: it keeps your password in the macOS Keychain\n"
+                   "    or Windows Credential Manager. Nothing was changed.")
     v = sys.version_info
     if v < (3, 10):
         raise Stop(f"Python {v.major}.{v.minor} is too old (3.10 or newer is needed). "
-                   "Start setup with setup.command, which finds the right one.")
+                   f"Start setup with {SETUP}, which finds the right one.")
     if not os.path.exists(SERVER):
         raise Stop("mcp/avenue_mcp.py is missing. Download the whole folder again and run setup from inside it.")
-    ok(f"macOS, Python {v.major}.{v.minor}")
+    ok(f"{'Windows' if WINDOWS else 'macOS'}, Python {v.major}.{v.minor}")
 
 
 def venv_works():
@@ -198,35 +211,34 @@ def install_deps():
     ok("Chromium ready")
 
 
-def keychain_has(service):
-    return run(["security", "find-generic-password", "-s", service], timeout=30)[0] == 0
-
-
-def keychain_account():
-    code, out = run(["security", "find-generic-password", "-s", KEY_PASSWORD], timeout=30)
-    m = re.search(r'"acct"<blob>="([^"]*)"', out)
-    return m.group(1) if code == 0 and m else None
-
-
-def keychain_store(service, account, what):
-    """Let macOS's own `security` tool ask for the value, so it goes straight from
-    the keyboard into the Keychain: this script never sees it and never logs it."""
-    run(["security", "delete-generic-password", "-s", service], timeout=30)
-    say(f"    Type or paste {what}, press Return, then once more to confirm (nothing shows as you type).")
-    code, _ = run(["security", "add-generic-password", "-a", account, "-s", service, "-U", "-w"],
-                  timeout=600, quiet=False)
-    if code or not keychain_has(service):
-        return False
-    return True
+def store_secret(service, account, what):
+    """Ask for a secret and put it in the password store. Never logged."""
+    say(f"    Type or paste {what}, press {ENTER}, then once more to confirm (nothing shows as you type).")
+    if WINDOWS:
+        first = getpass.getpass("    : ").strip()
+        if not first or first != getpass.getpass("    Again: ").strip():
+            return False
+        try:
+            creds.save(service, account, first)
+        except OSError as e:
+            log("store failed", service, e)
+            return False
+        return creds.has(service)
+    # macOS's own `security` tool asks, so the value goes straight from the
+    # keyboard into the Keychain and this script never sees it
+    creds.delete(service)
+    run(["security", "add-generic-password", "-a", account, "-s", service, "-U", "-w"], timeout=600, quiet=False)
+    return creds.has(service)
 
 
 def ask_password(account):
     for _ in range(5):
-        if keychain_store(KEY_PASSWORD, account, "your MacID password"):
+        if store_secret(KEY_PASSWORD, account, "your MacID password"):
             return
         say("    That wasn't saved (the two entries have to match). Let's try again.")
-    raise Stop("Couldn't save the password to the Keychain. Open Keychain Access, make sure the "
-               "'login' keychain is unlocked, then run setup again.")
+    raise Stop(f"Couldn't save the password to {creds.STORE}. "
+               + ("" if WINDOWS else "Open Keychain Access, make sure the 'login' keychain is unlocked, then ")
+               + ("R" if WINDOWS else "r") + "un setup again.")
 
 
 def totp_code():
@@ -248,10 +260,10 @@ def ask_totp(account):
 
     This adds a sign-in method; your phone's authenticator keeps working.""")
     if ask("Open that page in your browser now?", True):
-        run(["open", "https://mysignins.microsoft.com/security-info"], timeout=20)
+        webbrowser.open("https://mysignins.microsoft.com/security-info")
     for _ in range(5):
         say("")
-        if not keychain_store(KEY_TOTP, account, "the Secret key"):
+        if not store_secret(KEY_TOTP, account, "the Secret key"):
             say("    That wasn't saved (the two entries have to match). Let's try again.")
             continue
         code = totp_code()
@@ -268,17 +280,17 @@ def ask_totp(account):
 
 
 def credentials():
-    step(4, "Your MacID sign-in (saved in the macOS Keychain, nowhere else)")
+    step(4, f"Your MacID sign-in (saved in {creds.STORE}, nowhere else)")
     redo = "--redo-credentials" in sys.argv
-    have_pw, have_totp = keychain_has(KEY_PASSWORD), keychain_has(KEY_TOTP)
+    have_pw, have_totp = creds.has(KEY_PASSWORD), creds.has(KEY_TOTP)
     if have_pw and have_totp and not redo:
-        ok(f"already saved for {keychain_account()}")
+        ok(f"already saved for {creds.saved_account()}")
         return
     if YES:
-        raise Stop("Your MacID isn't in the Keychain yet. Run setup again without --yes so it can ask you.")
-    say("    Your password and authenticator key are stored in your Mac's Keychain and are only\n"
+        raise Stop(f"Your MacID isn't in {creds.STORE} yet. Run setup again without --yes so it can ask you.")
+    say(f"    Your password and authenticator key are stored in {creds.STORE} and are only\n"
         "    ever sent to McMaster's and Microsoft's own sign-in pages.")
-    account = None if redo else keychain_account()
+    account = None if redo else creds.saved_account()
     while not account:
         a = input("    Your McMaster email (macid@mcmaster.ca): ").strip().lower()
         if re.fullmatch(r"[a-z0-9._-]+@mcmaster\.ca", a):
@@ -339,7 +351,7 @@ def test_signin():
             ("show", "Watch it sign in, in a visible browser window"),
             ("quit", "Stop here (run setup again any time; it continues from this step)"),
         ])
-        account = keychain_account() or ""
+        account = creds.saved_account() or ""
         if pick == "password":
             ask_password(account)
         elif pick == "totp":
@@ -366,68 +378,135 @@ def merge_config(text, entry):
     return json.dumps(cfg, indent=2) + "\n"
 
 
+def desktop_configs():
+    """The config file of every Claude desktop app install on this computer.
+    On Windows the app from the current installer (an MSIX package) reads its own
+    copy under Packages\\Claude_*, not the one in %APPDATA% that older installs use."""
+    if WINDOWS:
+        dirs = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Packages", "Claude_*",
+                                      "LocalCache", "Roaming", "Claude"))
+        dirs.append(os.path.join(os.environ.get("APPDATA", ""), "Claude"))
+    else:
+        dirs = [os.path.join(HOME, "Library", "Application Support", "Claude")]
+    return [os.path.join(d, "claude_desktop_config.json") for d in dirs if os.path.isdir(d)]
+
+
+def claude_code():
+    """The Claude Code command-line program, or None if it isn't installed."""
+    spots = [shutil.which("claude")]
+    if WINDOWS:
+        spots += [os.path.join(HOME, ".local", "bin", "claude.exe"),
+                  os.path.join(os.environ.get("APPDATA", ""), "npm", "claude.cmd")]
+    else:
+        spots += [os.path.join(HOME, ".local", "bin", "claude"), os.path.join(HOME, ".claude", "local", "claude"),
+                  "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+    return next((s for s in spots if s and os.path.isfile(s)), None)
+
+
+def read_text(path):
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read()
+
+
+def has_entry(text, entry):
+    cfg = json.loads(text) if text.strip() else {}
+    mine = (cfg.get("mcpServers") or {}).get("avenue") if isinstance(cfg, dict) else None
+    return isinstance(mine, dict) and mine.get("command") == entry["command"] and mine.get("args") == entry["args"]
+
+
+def write_desktop(path, text, new):
+    if text:
+        backup = path + ".backup-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(path, backup)
+        say(f"    Backup: {backup}")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(new)
+    os.replace(tmp, path)
+
+
+def add_to_claude_code(cli, entry):
+    run([cli, "mcp", "remove", "avenue", "--scope", "user"], timeout=60)  # an older entry, if any
+    code, out = run([cli, "mcp", "add", "--scope", "user", "avenue", "--", entry["command"], *entry["args"]],
+                    timeout=60)
+    if code:
+        raise OSError(out.strip()[-300:] or f"claude mcp add exited with {code}")
+
+
 def connect_claude():
-    step(6, "Connecting it to the Claude desktop app")
+    """Find every Claude on this computer (the desktop app, Claude Code) and add the
+    tools to each. Returns the names of the ones that are connected afterwards."""
+    step(6, "Connecting it to Claude")
     entry = server_entry()
     snippet = json.dumps({"mcpServers": {"avenue": entry}}, indent=2)
     manual = ("    To add it by hand: Claude app > Settings > Developer > Edit Config, and merge this in:\n\n"
               + "\n".join("      " + l for l in snippet.splitlines()))
     if "--skip-claude-config" in sys.argv:
         say("    Skipped, as asked.\n" + manual)
-        return False
-    if not os.path.isdir(CLAUDE_DIR):
-        say("    The Claude desktop app doesn't seem to be installed (or has never been opened).\n"
-            "    Get it from https://claude.ai/download, open it once, then run setup again.\n" + manual)
-        return False
-    text = ""
-    if os.path.exists(CLAUDE_CFG):
+        return []
+    connected, todo = [], []  # todo: (name, what to run)
+    configs = desktop_configs()
+    for path in configs:
+        name = "the Claude desktop app" if len(configs) == 1 else f"the Claude desktop app ({path})"
         try:
-            with open(CLAUDE_CFG) as f:
-                text = f.read()
-        except OSError as e:
-            say(f"    Couldn't read Claude's config ({e}).\n" + manual)
-            return False
-    try:
-        current = json.loads(text) if text.strip() else {}
-        if isinstance(current, dict) and (current.get("mcpServers") or {}).get("avenue") == entry:
-            ok("already connected")
-            return True
-        new = merge_config(text, entry)
-    except ValueError as e:
-        say(f"    Claude's config file has a typo in it ({e}), so setup left it alone.\n" + manual)
-        return False
-    if not ask("Add the Avenue tools to Claude's config? (a backup is kept)", True):
+            text = read_text(path)
+            if has_entry(text, entry):
+                connected.append(name)
+                continue
+            new = merge_config(text, entry)
+        except (OSError, ValueError) as e:
+            say(f"    Couldn't use {path} ({e}), so setup left it alone.")
+            continue
+        todo.append((name, lambda path=path, text=text, new=new: write_desktop(path, text, new)))
+    cli = claude_code()
+    if cli:
+        try:
+            done = has_entry(read_text(os.path.join(HOME, ".claude.json")), entry)
+        except (OSError, ValueError):
+            done = False
+        if done:
+            connected.append("Claude Code")
+        else:
+            todo.append(("Claude Code", lambda: add_to_claude_code(cli, entry)))
+    log("claude found:", configs, cli)
+    if not connected and not todo:
+        say("    Couldn't find Claude on this computer (or the desktop app has never been opened).\n"
+            f"    Get it from https://claude.ai/download, open it once, then run {SETUP} again.\n" + manual)
+        return []
+    for name in connected:
+        ok(f"{name}: already connected")
+    if todo and not ask("Add the tools to " + " and ".join(n for n, _ in todo) + "? (a backup of each config is kept)"):
         say(manual)
-        return False
-    try:
-        if text:
-            backup = CLAUDE_CFG + ".backup-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            shutil.copy2(CLAUDE_CFG, backup)
-            say(f"    Backup: {backup}")
-        tmp = CLAUDE_CFG + ".tmp"
-        with open(tmp, "w") as f:
-            f.write(new)
-        os.replace(tmp, CLAUDE_CFG)
-    except OSError as e:
-        say(f"    Couldn't write Claude's config ({e}). Your old config is untouched.\n" + manual)
-        return False
-    ok("added. Quit the Claude app completely (Cmd+Q) and open it again.")
-    return True
+        return connected
+    for name, apply in todo:
+        try:
+            apply()
+        except OSError as e:
+            say(f"    Couldn't add it to {name} ({e}). Its old config is untouched.")
+            continue
+        connected.append(name)
+        ok(f"added to {name}")
+    if not connected:
+        say(manual)
+    return connected
 
 
 def finish(connected):
     say("\n" + "=" * 64)
-    say("Setup finished." if connected else "Setup finished, except connecting to the Claude app (see step 6).")
-    say("""
+    say("Setup finished." if connected else "Setup finished, except connecting to Claude (see step 6).")
+    say(f"""
 Next:
-  1. Quit and reopen the Claude app. If macOS asks whether Claude may
-     access this folder, allow it.
+  1. Quit the Claude app completely ({QUIT}) and open it again.
+     If it asks whether Claude may access this folder, allow it.
+     In Claude Code, start a new session.
   2. In a new chat ask:  "What's due on Avenue this week?"
   3. For the calendar: turn on the Google Calendar connector in Claude,
      then paste prompts/daily-calendar-sync.md into a chat and ask Claude
      to run it every morning.
 
-If anything goes wrong later, run setup again. It only redoes what's broken.""")
+If anything goes wrong later, run {SETUP} again. It only redoes what's broken.""")
 
 
 def main():
@@ -435,7 +514,7 @@ def main():
     say("Read-only access to Avenue, Mosaic and Childsmath for your Claude app.")
     log("=== start", sys.argv, platform.platform(), sys.version.split()[0])
     try:
-        check_mac()
+        check_computer()
         make_venv()
         install_deps()
         credentials()
