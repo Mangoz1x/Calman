@@ -100,6 +100,7 @@ This repo does not read Outlook. For McMaster email, use Claude's own Microsoft 
 | Sign-in fails | Run setup again (`setup.command` or `setup.bat`) and pick "Re-enter my password" or "Set up the authenticator key again". A screenshot of where it stopped is saved in `.debug/`. |
 | Claude doesn't show the tools | Quit the Claude app fully (Mac: Cmd+Q; Windows: tray icon > Quit) and reopen it. In a chat that runs in the cloud, give it a minute after the app opens. |
 | "browser profile is in use" | Two chats are using it at once. Wait a few minutes and ask again. |
+| Windows: setup said it connected, but Claude has no `avenue` server | Setup was run with the Microsoft Store's Python, which Windows sandboxes: its change to Claude's config never reached Claude. Download the latest version of this folder and run `setup.bat` again with the Claude app fully quit; it now installs and uses Python from python.org. |
 | You moved the folder | Run setup again; it rebuilds what the move broke and fixes Claude's config. |
 | You changed your MacID password | In a terminal, from this folder, run `./setup.command --redo-credentials` (Mac) or `setup.bat --redo-credentials` (Windows). |
 

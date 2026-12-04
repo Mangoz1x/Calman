@@ -17,7 +17,9 @@ goto finish
 call :find_python
 if defined PY goto run
 echo.
-echo This needs Python 3.10 or newer, and this computer doesn't have one yet.
+echo This needs Python 3.10 or newer from python.org, and this computer doesn't have one yet.
+echo (The Microsoft Store's Python doesn't count: Windows keeps it in a sandbox, so it
+echo can't change the Claude app's settings.)
 where winget >nul 2>&1
 if errorlevel 1 goto no_python
 set "A="
@@ -55,6 +57,8 @@ pause >nul
 exit /b %CODE%
 
 rem --- PY = a command that starts Python 3.10 or newer, or nothing ------------
+rem Not the Microsoft Store's Python (it lives under WindowsApps): Windows redirects
+rem what it writes under AppData to a private copy, so Claude never sees its changes.
 :find_python
 set "PY="
 for %%C in ("py -3" "python" "python3") do if not defined PY call :try %%~C
@@ -62,6 +66,6 @@ for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*" "%ProgramFiles%\Python3
 exit /b 0
 
 :try
-%* -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3,10) else 1)" >nul 2>&1
+%* -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3,10) and 'WindowsApps' not in sys.executable + sys.base_prefix else 1)" >nul 2>&1
 if not errorlevel 1 set PY=%*
 exit /b 0

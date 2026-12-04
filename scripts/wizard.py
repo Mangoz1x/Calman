@@ -151,6 +151,24 @@ def network_hint(out):
 
 # --- the steps ----------------------------------------------------------------
 
+def sandboxed():
+    """True for the Microsoft Store's Python. Windows gives it a private copy of
+    AppData: what it writes to Claude's config lands in that copy, where Claude never
+    looks, and reading it back from here shows the copy, so it looks like it worked."""
+    if not WINDOWS:
+        return False
+    if "WindowsApps" in sys.executable + sys.base_prefix:
+        return True
+    probe = os.path.join(os.environ.get("LOCALAPPDATA", ""), f"calman-probe-{os.getpid()}")
+    try:
+        os.mkdir(probe)
+        real = os.path.realpath(probe)  # where it really went
+        os.rmdir(probe)
+    except OSError:
+        return False
+    return "\\packages\\" in real.lower()
+
+
 def check_computer():
     step(1, "Checking this computer")
     if platform.system() not in ("Darwin", "Windows"):
@@ -160,6 +178,10 @@ def check_computer():
     if v < (3, 10):
         raise Stop(f"Python {v.major}.{v.minor} is too old (3.10 or newer is needed). "
                    f"Start setup with {SETUP}, which finds the right one.")
+    if sandboxed():
+        raise Stop("This Python came from the Microsoft Store. Windows keeps it in a sandbox, so it can't\n"
+                   "    change the Claude app's settings. Install Python from https://www.python.org/downloads/\n"
+                   f"    (tick \"Add python.exe to PATH\"), then run {SETUP} again. Nothing was changed.")
     if not os.path.exists(SERVER):
         raise Stop("mcp/avenue_mcp.py is missing. Download the whole folder again and run setup from inside it.")
     ok(f"{'Windows' if WINDOWS else 'macOS'}, Python {v.major}.{v.minor}")
@@ -167,6 +189,12 @@ def check_computer():
 
 def venv_works():
     if not os.path.exists(VPY):
+        return False
+    try:  # one made by the Microsoft Store's Python is sandboxed too: rebuild it
+        with open(os.path.join(VENV, "pyvenv.cfg"), encoding="utf-8", errors="replace") as f:
+            if "WindowsApps" in f.read():
+                return False
+    except OSError:
         return False
     return run([VPY, "-c", "import sys"], timeout=60)[0] == 0
 
@@ -177,7 +205,7 @@ def make_venv():
         ok("already there")
         return
     if os.path.exists(VENV):
-        say("    The existing .venv is broken (this happens when the folder is moved). Rebuilding it.")
+        say("    The existing .venv can't be used (it was moved, or made by a different Python). Rebuilding it.")
         shutil.rmtree(VENV, ignore_errors=True)
     code, out = run([sys.executable, "-m", "venv", VENV], timeout=300)
     if code or not venv_works():
@@ -477,6 +505,10 @@ def connect_claude():
         return []
     for name in connected:
         ok(f"{name}: already connected")
+    if todo and WINDOWS and configs and not YES:
+        say("    If the Claude app is open, quit it now so it doesn't overwrite the change:\n"
+            f"    {QUIT}.")
+        input("    Press Enter when Claude is closed. ")
     if todo and not ask("Add the tools to " + " and ".join(n for n, _ in todo) + "? (a backup of each config is kept)"):
         say(manual)
         return connected
